@@ -108,7 +108,7 @@ export async function runExtractionJob(supplierId: string, supplierName: string,
 
     const { firecrawl } = getClients();
     
-    const crawlResponse = await firecrawl.crawlUrl(rootUrl, {
+    const crawlResponse = await firecrawl.asyncCrawlUrl(rootUrl, {
       limit: 100, // safety limit
       webhook: webhookUrl,
       scrapeOptions: { formats: ['markdown'] }
@@ -119,7 +119,7 @@ export async function runExtractionJob(supplierId: string, supplierName: string,
     }
 
     return { 
-      message: `Crawl Job Started (${crawlResponse.id}). Products will appear automatically as they are processed.`,
+      message: `Crawl Job Started (${(crawlResponse as any).id || 'Success'}). Products will appear automatically as they are processed.`,
       isAsync: true 
     };
 
