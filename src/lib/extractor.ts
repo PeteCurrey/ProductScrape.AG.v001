@@ -8,11 +8,11 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || '' });
 
 const ProductSchema = z.object({
   name: z.string().describe("The name of the product."),
-  brand: z.string().optional().describe("The brand or manufacturer."),
-  sku: z.string().optional().describe("The SKU or product code."),
-  price: z.string().optional().describe("The price of the product."),
+  brand: z.string().nullable().describe("The brand or manufacturer."),
+  sku: z.string().nullable().describe("The SKU or product code."),
+  price: z.string().nullable().describe("The price of the product."),
   category: z.string().describe("The main category of the product, e.g., Lighting, Suspension, Recovery, etc."),
-  subcategory: z.string().optional(),
+  subcategory: z.string().nullable().describe("The subcategory of the product."),
   description: z.string().describe("The full product description rewritten in a premium overland engineering resource tone. Not generic ecommerce wording."),
   short_description: z.string().describe("A short summary description of the product."),
   compatible_vehicles: z.array(z.string()).describe("List of compatible vehicles, e.g., 'Mercedes Sprinter', 'Ford Transit', etc."),
