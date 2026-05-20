@@ -1,10 +1,8 @@
+import 'server-only';
 import FirecrawlApp from '@mendable/firecrawl-js';
 import OpenAI from 'openai';
 import { z } from 'zod';
 import { zodResponseFormat } from 'openai/helpers/zod';
-
-const firecrawl = new FirecrawlApp({ apiKey: process.env.FIRECRAWL_API_KEY || '' });
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || '' });
 
 const ProductSchema = z.object({
   name: z.string().describe("The name of the product."),
@@ -29,9 +27,16 @@ const ProductSchema = z.object({
 export type ExtractedProduct = z.infer<typeof ProductSchema>;
 
 export async function scrapeAndExtractProduct(url: string, supplierName: string): Promise<ExtractedProduct> {
-  if (!process.env.FIRECRAWL_API_KEY || !process.env.OPENAI_API_KEY) {
-    throw new Error("Missing Firecrawl or OpenAI API keys in environment.");
+  const firecrawlKey = process.env.FIRECRAWL_API_KEY;
+  const openaiKey = process.env.OPENAI_API_KEY;
+
+  if (!firecrawlKey || !openaiKey) {
+    throw new Error("Missing FIRECRAWL_API_KEY or OPENAI_API_KEY in environment.");
   }
+
+  // Instantiate clients fresh on every call so env vars are read at request time
+  const firecrawl = new FirecrawlApp({ apiKey: firecrawlKey });
+  const openai = new OpenAI({ apiKey: openaiKey });
 
   // 1. Scrape with Firecrawl
   const scrapeResult = await firecrawl.scrapeUrl(url, {
