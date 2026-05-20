@@ -62,7 +62,9 @@ import { getClients } from '@/lib/extractor'
 
 export async function runExtractionJob(supplierId: string, supplierName: string, rootUrl: string) {
   try {
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000';
+    // Use NEXT_PUBLIC_APP_URL if defined, fallback to VERCEL_URL, fallback to localhost
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL 
+      || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000');
     
     // Check if it's likely a single product URL vs a root URL (simple heuristic)
     const urlObj = new URL(rootUrl);
