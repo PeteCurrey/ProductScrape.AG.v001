@@ -16,7 +16,7 @@ const ProductSchema = z.object({
   compatible_vehicles: z.array(z.string()).describe("List of compatible vehicles, e.g., 'Mercedes Sprinter', 'Ford Transit', etc."),
   installation_difficulty: z.enum(['Easy', 'Medium', 'Advanced']).describe("Estimated installation difficulty."),
   features: z.array(z.string()).describe("List of key features."),
-  specifications: z.record(z.string(), z.string()).describe("Technical specifications as key-value pairs."),
+  specifications: z.array(z.object({ key: z.string(), value: z.string() })).describe("Technical specifications as key-value pairs."),
   image_urls: z.array(z.string()).describe("List of absolute image URLs for the product."),
   tags: z.array(z.string()).describe("Product tags like Lighting, Suspension, Electrical, etc."),
   seo_meta_title: z.string(),
