@@ -43,7 +43,7 @@ export async function scrapeAndExtractProduct(url: string, supplierName: string)
   }
 
   // 2. Extract with OpenAI Structured Outputs
-  const completion = await openai.beta.chat.completions.parse({
+  const completion = await openai.chat.completions.parse({
     model: 'gpt-4o',
     messages: [
       {
