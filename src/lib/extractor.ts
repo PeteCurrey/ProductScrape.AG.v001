@@ -24,9 +24,14 @@ const ProductSchema = z.object({
   suggested_related_products: z.array(z.string()).describe("Names of products commonly installed with this item."),
 });
 
+// A loose schema to determine if a page actually contains a product before full extraction
+const IsProductSchema = z.object({
+  is_product_page: z.boolean().describe("True if this webpage represents a specific physical product being sold. False if it is a category list, about page, or contact page."),
+});
+
 export type ExtractedProduct = z.infer<typeof ProductSchema>;
 
-export async function scrapeAndExtractProduct(url: string, supplierName: string): Promise<ExtractedProduct> {
+export function getClients() {
   const firecrawlKey = process.env.FIRECRAWL_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
 
@@ -34,20 +39,36 @@ export async function scrapeAndExtractProduct(url: string, supplierName: string)
     throw new Error("Missing FIRECRAWL_API_KEY or OPENAI_API_KEY in environment.");
   }
 
-  // Instantiate clients fresh on every call so env vars are read at request time
-  const firecrawl = new FirecrawlApp({ apiKey: firecrawlKey });
-  const openai = new OpenAI({ apiKey: openaiKey });
+  return {
+    firecrawl: new FirecrawlApp({ apiKey: firecrawlKey }),
+    openai: new OpenAI({ apiKey: openaiKey })
+  };
+}
 
-  // 1. Scrape with Firecrawl
-  const scrapeResult = await firecrawl.scrapeUrl(url, {
-    formats: ['markdown']
+export async function extractProductFromMarkdown(markdown: string, supplierName: string): Promise<ExtractedProduct | null> {
+  const { openai } = getClients();
+
+  // First check if it's actually a product page to save tokens/db noise
+  const checkCompletion = await openai.chat.completions.parse({
+    model: 'gpt-4o-mini',
+    messages: [
+      {
+        role: 'system',
+        content: `You are an AI assistant. Determine if the following webpage markdown is a single product page. Return true ONLY if it's a specific product for sale. Return false if it's a category page, search results, about page, or blog.`
+      },
+      {
+        role: 'user',
+        content: markdown.slice(0, 3000) // Only need the top portion to tell
+      }
+    ],
+    response_format: zodResponseFormat(IsProductSchema, 'is_product_check'),
   });
 
-  if (!scrapeResult.success || !scrapeResult.markdown) {
-    throw new Error(`Failed to scrape ${url}`);
+  if (!checkCompletion.choices[0].message.parsed?.is_product_page) {
+    return null; // Not a product page, ignore it
   }
 
-  // 2. Extract with OpenAI Structured Outputs
+  // It is a product, do full extraction
   const completion = await openai.chat.completions.parse({
     model: 'gpt-4o',
     messages: [
@@ -60,7 +81,7 @@ Supplier Name: ${supplierName}`
       },
       {
         role: 'user',
-        content: scrapeResult.markdown
+        content: markdown
       }
     ],
     response_format: zodResponseFormat(ProductSchema, 'product_extraction'),
@@ -73,3 +94,16 @@ Supplier Name: ${supplierName}`
 
   return product;
 }
+
+// Keep the old method for synchronous fallback if needed
+export async function scrapeAndExtractProduct(url: string, supplierName: string): Promise<ExtractedProduct | null> {
+  const { firecrawl } = getClients();
+
+  const scrapeResult = await firecrawl.scrapeUrl(url, { formats: ['markdown'] });
+  if (!scrapeResult.success || !scrapeResult.markdown) {
+    throw new Error(`Failed to scrape ${url}`);
+  }
+
+  return extractProductFromMarkdown(scrapeResult.markdown, supplierName);
+}
+

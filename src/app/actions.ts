@@ -58,50 +58,71 @@ export async function updateProductStatus(id: string, status: 'approved' | 'reje
   return { data }
 }
 
-import { scrapeAndExtractProduct } from '@/lib/extractor'
+import { getClients } from '@/lib/extractor'
 
-export async function runExtractionJob(supplierId: string, supplierName: string, productUrl: string) {
+export async function runExtractionJob(supplierId: string, supplierName: string, rootUrl: string) {
   try {
-    const extracted = await scrapeAndExtractProduct(productUrl, supplierName);
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000';
     
-    // Duplicate Detection Logic
-    let isDuplicate = false;
-    
-    if (extracted.sku || extracted.name) {
-      let query = supabase.from('products').select('id').eq('supplier_id', supplierId);
+    // Check if it's likely a single product URL vs a root URL (simple heuristic)
+    const urlObj = new URL(rootUrl);
+    const isLikelyHomepage = urlObj.pathname === '/' || urlObj.pathname.length < 3;
+
+    if (!isLikelyHomepage) {
+      // Synchronous flow for a single product
+      const { scrapeAndExtractProduct } = await import('@/lib/extractor');
+      const extracted = await scrapeAndExtractProduct(rootUrl, supplierName);
+      if (!extracted) throw new Error("Could not extract a product from this page.");
       
-      // Basic match on SKU or Name
-      if (extracted.sku && extracted.name) {
-        query = query.or(`sku.eq."${extracted.sku}",name.eq."${extracted.name}"`);
-      } else if (extracted.sku) {
-        query = query.eq('sku', extracted.sku);
-      } else if (extracted.name) {
-        query = query.eq('name', extracted.name);
+      // Duplicate Logic...
+      let isDuplicate = false;
+      if (extracted.sku || extracted.name) {
+        let query = supabase.from('products').select('id').eq('supplier_id', supplierId);
+        if (extracted.sku && extracted.name) {
+          query = query.or(`sku.eq."${extracted.sku}",name.eq."${extracted.name}"`);
+        } else if (extracted.sku) {
+          query = query.eq('sku', extracted.sku);
+        } else if (extracted.name) {
+          query = query.eq('name', extracted.name);
+        }
+        const { data: existing } = await query.limit(1);
+        if (existing && existing.length > 0) isDuplicate = true;
       }
       
-      const { data: existing } = await query.limit(1);
-        
-      if (existing && existing.length > 0) {
-        isDuplicate = true;
-      }
-    }
-    
-    // Save to DB
-    const { data, error } = await supabase
-      .from('products')
-      .insert([{
+      const { data, error } = await supabase.from('products').insert([{
         supplier_id: supplierId,
-        supplier_url: productUrl,
+        supplier_url: rootUrl,
         ...extracted,
         is_duplicate: isDuplicate,
         status: 'pending_review'
-      }])
-      .select()
-      .single();
-      
-    if (error) throw error;
+      }]).select().single();
+        
+      if (error) throw error;
+      return { data, isAsync: false };
+    }
+
+    // Asynchronous full-site crawl flow
+    const webhookUrl = `${appUrl}/api/webhooks/firecrawl?supplierId=${supplierId}&supplierName=${encodeURIComponent(supplierName)}`;
     
-    return { data };
+    console.log("Triggering crawl for", rootUrl, "with webhook:", webhookUrl);
+
+    const { firecrawl } = getClients();
+    
+    const crawlResponse = await firecrawl.crawlUrl(rootUrl, {
+      limit: 100, // safety limit
+      webhook: webhookUrl,
+      scrapeOptions: { formats: ['markdown'] }
+    });
+
+    if (!crawlResponse.success) {
+      throw new Error(`Firecrawl failed to start crawl: ${JSON.stringify(crawlResponse)}`);
+    }
+
+    return { 
+      message: `Crawl Job Started (${crawlResponse.id}). Products will appear automatically as they are processed.`,
+      isAsync: true 
+    };
+
   } catch (err: any) {
     console.error("Extraction failed:", err);
     return { error: err.message || "An unknown error occurred" };

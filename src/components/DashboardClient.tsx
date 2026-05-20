@@ -26,11 +26,15 @@ export default function DashboardClient({ initialProducts }: { initialProducts: 
       if (suppErr || !supplier) throw new Error(suppErr || 'Failed to get supplier');
 
       // 2. Run extraction
-      const { data: product, error: extErr } = await runExtractionJob(supplier.id, supplier.name, productUrl);
-      if (extErr || !product) throw new Error(extErr || 'Extraction failed');
+      const result = await runExtractionJob(supplier.id, supplier.name, productUrl);
+      if (result.error) throw new Error(result.error);
 
-      // 3. Update table
-      setProducts(prev => [product, ...prev]);
+      // 3. Update table / UI
+      if (result.isAsync) {
+        alert(result.message);
+      } else if (result.data) {
+        setProducts(prev => [result.data, ...prev]);
+      }
       setProductUrl('');
     } catch (err: any) {
       setError(err.message);
